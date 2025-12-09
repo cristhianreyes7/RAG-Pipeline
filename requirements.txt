@@ -1,0 +1,11 @@
+langchain==0.1.0
+langchain-community==0.0.10
+langchain-openai==0.0.2pip install --upgrade transformers
+
+chromadb==0.4.22
+pypdf==4.0.1
+python-dotenv==1.0.0
+openai==1.6.1
+sentence-transformers==5.1.2
+tiktoken==0.5.2
+streamlit==1.29.0  # Optional for UI
