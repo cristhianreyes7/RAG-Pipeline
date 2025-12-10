@@ -1,10 +1,5 @@
-# query.py
-"""
-Multimodal RAG Query Pipeline
-- Retrieval using Chroma + CLIP
-- Answer generation using GPT-4o (OpenAI SDK v2)
-- Shows Baseline (no retrieval) vs RAG (retrieval)
-"""
+import warnings
+warnings.filterwarnings("ignore", message="Using a slow image processor*")
 
 import os
 import base64
@@ -16,7 +11,7 @@ import chromadb
 from embeddings.clip_embeddings import embed_text_clip
 
 # -------------------------------------------------------------------
-# Load environment and create OpenAI client (SDK v2 syntax)
+# Load environment and create OpenAI client
 # -------------------------------------------------------------------
 load_dotenv()
 client_llm = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
@@ -50,16 +45,17 @@ def retrieve(query: str, k: int = 5):
 
 
 # -------------------------------------------------------------------
-# Step 2 — Build GPT-4o multimodal messages
+# Step 2 — Build GPT-4o multimodal messages (hallucination allowed)
 # -------------------------------------------------------------------
 def build_multimodal_messages(user_query: str, results: dict):
     messages = [
         {
             "role": "system",
             "content": (
-                "You are a retrieval-augmented assistant.\n"
-                "Use ONLY the provided text and images.\n"
-                "If the answer cannot be found in the retrieved context, reply: 'I don't know'."
+                "You are a helpful assistant.\n"
+                "Use the provided context if it is relevant.\n"
+                "If the context does not contain the answer, you may answer using general knowledge.\n"
+                "Do NOT restrict yourself to only the context."
             )
         }
     ]
@@ -96,7 +92,7 @@ def build_multimodal_messages(user_query: str, results: dict):
 
     blocks.append({
         "type": "text",
-        "text": "Answer the question based ONLY on the above context."
+        "text": "Answer using the context if it helps, otherwise answer freely."
     })
 
     messages.append({
@@ -108,61 +104,51 @@ def build_multimodal_messages(user_query: str, results: dict):
 
 
 # -------------------------------------------------------------------
-# Step 3 — RAG Answer
+# Unified Pipeline (RAG first, fall back to hallucination)
 # -------------------------------------------------------------------
-def ask_rag(query: str, k: int = 5):
+def answer(query: str, k: int = 5):
+    # Retrieval step
     results = retrieve(query, k)
-    messages = build_multimodal_messages(query, results)
+    docs = results.get("documents", [[]])[0]
 
-    response = client_llm.chat.completions.create(
-        model="gpt-4o",
-        messages=messages
-    )
+    rag_relevant = any(doc.strip() for doc in docs)
 
-    return response.choices[0].message.content
+    if rag_relevant:
+        # -------- Use RAG answer --------
+        messages = build_multimodal_messages(query, results)
+        response = client_llm.chat.completions.create(
+            model="gpt-4o",
+            messages=messages
+        )
+        return response.choices[0].message.content, "RAG"
+
+    else:
+        # -------- Fall back to baseline + hallucination --------
+        response = client_llm.chat.completions.create(
+            model="gpt-4o",
+            messages=[
+                {"role": "system", "content": "Answer using general knowledge."},
+                {"role": "user", "content": query}
+            ]
+        )
+        return response.choices[0].message.content, "BASELINE"
 
 
 # -------------------------------------------------------------------
-# Step 4 — Baseline (no retrieval)
-# -------------------------------------------------------------------
-def answer_without_rag(query: str):
-    response = client_llm.chat.completions.create(
-        model="gpt-4o",
-        messages=[
-            {"role": "system", "content": "You have no context. Answer using general knowledge only."},
-            {"role": "user", "content": query}
-        ]
-    )
-
-    return response.choices[0].message.content
-
-
-# -------------------------------------------------------------------
-# Step 5 — CLI interface
+# CLI
 # -------------------------------------------------------------------
 def main():
-    print("📘 Multimodal RAG Query (GPT-4o + CLIP + Chroma)")
-    print("Ask a question about your campus documents.")
-    print("Press ENTER with no text to exit.\n")
-
+   
     while True:
         q = input("Your question: ").strip()
         if not q:
             print("Exiting.")
             break
 
-        print("\n--- Baseline (no retrieval) ---")
-        try:
-            print(answer_without_rag(q))
-        except Exception as e:
-            print("Baseline error:", e)
+        answer_text, mode = answer(q)
 
-        print("\n--- Multimodal RAG ---")
-        try:
-            print(ask_rag(q))
-        except Exception as e:
-            print("RAG error:", e)
-
+        print(f"\n--- ANSWER ({mode}) ---")
+        print(answer_text)
         print("\n" + "-" * 80 + "\n")
 
 

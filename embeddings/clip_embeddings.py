@@ -1,8 +1,13 @@
 # embeddings/clip_embeddings.py
+# MUST be first
+import warnings
+warnings.filterwarnings("ignore", message="Using a slow image processor*")
 
-import torch
 from transformers import CLIPProcessor, CLIPModel
 from PIL import Image
+import torch
+import os
+
 
 # Load model once (simple style)
 model_name = "openai/clip-vit-base-patch32"
